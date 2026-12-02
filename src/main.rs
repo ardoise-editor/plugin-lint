@@ -5,6 +5,7 @@
 mod install;
 mod page;
 mod parse;
+mod project;
 mod run;
 mod settings;
 mod sys;
@@ -67,10 +68,18 @@ impl Lint {
     fn plan(&self, path: &Path, trusted: bool) -> Option<tools::Plan> {
         let ext = ext_of(path);
         let group = tools::group_of(&ext)?;
-        if !self.settings.languages.contains(group.id) {
+        // The project's own file comes over the Preferences.
+        let mine = project::group(path, group.id);
+        let on = mine
+            .enabled
+            .unwrap_or_else(|| self.settings.languages.contains(group.id));
+        if !on {
             return None;
         }
-        let manual = self.settings.tools.get(group.id).map(Vec::as_slice);
+        let manual = mine
+            .tools
+            .as_deref()
+            .or_else(|| self.settings.tools.get(group.id).map(Vec::as_slice));
         Some(tools::plan(
             path,
             &ext,
@@ -506,5 +515,28 @@ mod tests {
         let fixed = lint.fix_file(&params);
         assert_eq!(fixed.text, None);
         assert!(fixed.language_server);
+    }
+
+    #[test]
+    fn the_project_file_turns_a_language_on_or_off_over_the_preferences() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join(".ardoise")).unwrap();
+        let file = dir.path().join("a.py");
+        let mut lint = Lint::new();
+        lint.settings.languages.remove("py");
+        assert!(lint.plan(&file, true).is_none(), "off in the Preferences");
+        std::fs::write(
+            dir.path().join(".ardoise/project.json"),
+            r#"{"lint":{"py":{"enabled":true}}}"#,
+        )
+        .unwrap();
+        assert!(lint.plan(&file, true).is_some(), "on for the project");
+        lint.settings.languages.insert("py".into());
+        std::fs::write(
+            dir.path().join(".ardoise/project.json"),
+            r#"{"lint":{"py":{"enabled":false}}}"#,
+        )
+        .unwrap();
+        assert!(lint.plan(&file, true).is_none(), "off for the project");
     }
 }
