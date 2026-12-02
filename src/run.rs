@@ -52,6 +52,62 @@ fn project_dir(path: &Path, tool: &Tool) -> PathBuf {
         .unwrap_or_default()
 }
 
+/// What the user gave the tools: more arguments and a configuration file,
+/// by tool.
+#[derive(Default, Clone)]
+struct Extras {
+    args: std::collections::BTreeMap<String, String>,
+    configs: std::collections::BTreeMap<String, String>,
+}
+
+static EXTRAS: std::sync::Mutex<Option<Extras>> = std::sync::Mutex::new(None);
+
+/// Tells what the settings kept give the tools.
+pub fn set_extras(
+    args: &std::collections::BTreeMap<String, String>,
+    configs: &std::collections::BTreeMap<String, String>,
+) {
+    if let Ok(mut now) = EXTRAS.lock() {
+        *now = Some(Extras {
+            args: args.clone(),
+            configs: configs.clone(),
+        });
+    }
+}
+
+/// What is added to the arguments of a tool: its configuration file, then the
+/// arguments typed for it.
+fn extra_args(tool: &Tool) -> Vec<String> {
+    let extras = EXTRAS
+        .lock()
+        .ok()
+        .and_then(|e| e.clone())
+        .unwrap_or_default();
+    let mut out = Vec::new();
+    if let Some(path) = extras.configs.get(tool.id).filter(|p| !p.trim().is_empty()) {
+        out.extend(crate::tools::config_args(tool.id, path.trim()));
+    }
+    out.extend(crate::sys::split_words(
+        extras.args.get(tool.id).map_or("", String::as_str),
+    ));
+    out
+}
+
+/// `args` with `more` added: before the `-` that says the text comes on the
+/// input, else at the end.
+fn with_extra(mut args: Vec<String>, more: Vec<String>) -> Vec<String> {
+    if more.is_empty() {
+        return args;
+    }
+    let at = if args.last().is_some_and(|a| a == "-") {
+        args.len() - 1
+    } else {
+        args.len()
+    };
+    args.splice(at..at, more);
+    args
+}
+
 fn arguments(args: &[&str], job: &Job) -> Vec<String> {
     args.iter()
         .map(|a| {
@@ -123,7 +179,7 @@ pub async fn run_tool(tool: &Tool, program: &Path, job: &Job) -> Result<Vec<Diag
     if tool.format == Format::Json {
         return Ok(parse::json(&job.text, tool.name));
     }
-    let args = arguments(tool.args, job);
+    let args = with_extra(arguments(tool.args, job), extra_args(tool));
     let dir = project_dir(&job.path, tool);
     let (stdout, stderr) = exec(
         program,
@@ -186,7 +242,7 @@ pub async fn fix_all(tool: &Tool, program: &Path, job: &Job) -> Result<Option<St
     let Some(args) = tool.fix_all else {
         return Ok(None);
     };
-    let args = arguments(args, job);
+    let args = with_extra(arguments(args, job), extra_args(tool));
     let (stdout, stderr) = exec(
         program,
         &args,
@@ -372,6 +428,26 @@ mod tests {
         assert!(
             codes.contains(&"semi".to_string()) && codes.contains(&"no-undef".to_string()),
             "{codes:?}"
+        );
+    }
+}
+
+#[cfg(test)]
+mod extras_tests {
+    use super::*;
+
+    #[test]
+    fn extra_arguments_go_before_the_dash_that_names_the_input() {
+        let base = vec!["--format".to_string(), "json".to_string(), "-".to_string()];
+        let more = vec!["--max-warnings=0".to_string()];
+        assert_eq!(
+            with_extra(base.clone(), more.clone()),
+            ["--format", "json", "--max-warnings=0", "-"]
+        );
+        assert_eq!(with_extra(base.clone(), vec![]), base);
+        assert_eq!(
+            with_extra(vec!["a".into()], more),
+            ["a", "--max-warnings=0"]
         );
     }
 }

@@ -102,7 +102,12 @@ impl Page {
             .filter(|g| needle.is_empty() || g.name.to_lowercase().contains(&needle))
             .map(|g| {
                 let (word, tone) = self.state(g);
-                item(g.id, g.name).badge(word, tone)
+                let row = item(g.id, g.name).badge(word, tone);
+                if self.draft.languages.contains(g.id) {
+                    row
+                } else {
+                    row.dimmed()
+                }
             })
             .collect();
         let mut left = vec![input("filter", self.filter.clone(), self.t("filter"))];
@@ -244,6 +249,21 @@ impl Page {
                         button(self.t("browse"), format!("browse:{}", tool.id)).icon("folder-open"),
                     ])
                     .spacing(8.0),
+                );
+            }
+            // What more can be given to the tool: arguments, and a
+            // configuration file when it takes one.
+            let args = s.args.get(tool.id).cloned().unwrap_or_default();
+            block.push(input(
+                format!("args:{}", tool.id),
+                args,
+                self.t("args_hint"),
+            ));
+            if tools::takes_config(tool.id) {
+                let config = s.configs.get(tool.id).cloned().unwrap_or_default();
+                block.push(
+                    input(format!("config:{}", tool.id), config, self.t("config_hint"))
+                        .browse(format!("browseconfig:{}", tool.id)),
                 );
             }
             lines.push(column(block).spacing(8.0));

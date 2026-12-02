@@ -67,3 +67,43 @@ pub fn project_root(file: &Path) -> Option<PathBuf> {
         .find(|dir| PROJECT_MARKERS.iter().any(|m| dir.join(m).exists()));
     Some(marked.unwrap_or(start).to_path_buf())
 }
+
+/// Words typed on one line: those with spaces go between `"` or `'`.
+pub fn split_words(line: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let (mut word, mut quote, mut any) = (String::new(), None::<char>, false);
+    for c in line.chars() {
+        match (c, quote) {
+            ('"' | '\'', None) => {
+                quote = Some(c);
+                any = true;
+            }
+            (c, Some(q)) if c == q => quote = None,
+            (c, None) if c.is_whitespace() => {
+                if any {
+                    out.push(std::mem::take(&mut word));
+                    any = false;
+                }
+            }
+            (c, _) => {
+                word.push(c);
+                any = true;
+            }
+        }
+    }
+    if any {
+        out.push(word);
+    }
+    out
+}
+
+#[cfg(test)]
+mod split_tests {
+    use super::split_words;
+
+    #[test]
+    fn words_split_on_spaces_and_quoted_ones_stay_whole() {
+        assert_eq!(split_words("a  b 'c d' \"e\""), ["a", "b", "c d", "e"]);
+        assert!(split_words("   ").is_empty());
+    }
+}

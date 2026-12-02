@@ -487,6 +487,28 @@ pub enum Availability {
     NoConfig(PathBuf),
 }
 
+/// The arguments that give a tool its configuration file.
+pub fn config_args(tool: &str, path: &str) -> Vec<String> {
+    let flag = |f: &str| vec![f.to_string(), path.to_string()];
+    let joined = |f: &str| vec![format!("{f}={path}")];
+    match tool {
+        "eslint" => flag("-c"),
+        "ruff" | "flake8" | "stylelint" | "markdownlint" | "luacheck" | "sqlfluff" => {
+            flag("--config")
+        }
+        "pycodestyle" => joined("--config"),
+        "pylint" => joined("--rcfile"),
+        "mypy" => flag("--config-file"),
+        "yamllint" | "rubocop" | "golangci-lint" => flag("-c"),
+        _ => Vec::new(),
+    }
+}
+
+/// Whether a tool can be given a configuration file.
+pub fn takes_config(tool: &str) -> bool {
+    !config_args(tool, "x").is_empty()
+}
+
 /// Where the program of a tool is: the project's own copy first
 /// (`node_modules/.bin`, a virtualenv), then the system's.
 pub fn program_path(

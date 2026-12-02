@@ -115,6 +115,15 @@ pub fn t(french: bool, key: &str) -> &'static str {
             "is not installed: it will not run on the files",
             "n'est pas installé : il ne sera pas lancé sur les fichiers",
         ),
+        "args_hint" => (
+            "More arguments (--max-warnings=0…)",
+            "Arguments en plus (--max-warnings=0…)",
+        ),
+        "config_hint" => (
+            "Configuration file of the tool (empty: the project's own)",
+            "Fichier de configuration de l'outil (vide : celui du projet)",
+        ),
+        "config" => ("Configuration file", "Fichier de configuration"),
         "automatic" => ("Automatic", "Automatique"),
         "manual" => ("Manual", "Manuel"),
         "disabled" => ("Off", "Désactivé"),
@@ -156,6 +165,9 @@ mod tests {
         for key in [
             "absent",
             "active",
+            "args_hint",
+            "config",
+            "config_hint",
             "auto_desc",
             "auto_none",
             "auto_short",

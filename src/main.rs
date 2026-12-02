@@ -151,6 +151,12 @@ impl Lint {
             ["program", tool] if tools::tool_by_id(tool).is_some() => page
                 .draft
                 .set_program(tool, event.text().unwrap_or_default()),
+            ["args", tool] if tools::tool_by_id(tool).is_some() => {
+                page.draft.set_args(tool, event.text().unwrap_or_default())
+            }
+            ["config", tool] if tools::tool_by_id(tool).is_some() => page
+                .draft
+                .set_config(tool, event.text().unwrap_or_default()),
             _ => return false,
         }
         true
@@ -165,6 +171,7 @@ impl Lint {
     fn keep(&mut self, host: &Host) {
         let kept = self.page().draft.clone();
         self.settings = kept;
+        run::set_extras(&self.settings.args, &self.settings.configs);
         if self.settings.save(&self.data_dir).is_err() {
             host.error(t(self.page().french, "not_saved"));
         }
@@ -205,12 +212,16 @@ impl Lint {
     }
 
     /// The program of a tool, chosen in a dialog.
-    fn browse(&mut self, host: &Host, tool: &str) {
-        let title = t(self.page().french, "path");
+    fn browse(&mut self, host: &Host, tool: &str, config: bool) {
+        let title = t(self.page().french, if config { "config" } else { "path" });
         if let Ok(Some(path)) = host.pick_file(title, &[]) {
-            self.page()
-                .draft
-                .set_program(tool, &path.display().to_string());
+            let path = path.display().to_string();
+            let mut page = self.page();
+            if config {
+                page.draft.set_config(tool, &path);
+            } else {
+                page.draft.set_program(tool, &path);
+            }
         }
     }
 }
@@ -220,6 +231,7 @@ impl Plugin for Lint {
         self.data_dir = params.data_dir.clone();
         install::set_data_dir(&self.data_dir);
         self.settings = Settings::load(&self.data_dir);
+        run::set_extras(&self.settings.args, &self.settings.configs);
         let mut page = self.page();
         page.draft = self.settings.clone();
         page.french = params.settings.locale.starts_with("fr");
@@ -246,7 +258,11 @@ impl Plugin for Lint {
         }
         if let Some(tool) = event.action.strip_prefix("browse:") {
             if tools::tool_by_id(tool).is_some() {
-                self.browse(host, tool);
+                self.browse(host, tool, false);
+            }
+        } else if let Some(tool) = event.action.strip_prefix("browseconfig:") {
+            if tools::tool_by_id(tool).is_some() {
+                self.browse(host, tool, true);
             }
         } else if !self.apply(event) {
             return;

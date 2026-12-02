@@ -22,6 +22,12 @@ pub struct Settings {
     /// The paths of programs typed by the user, by tool.
     #[serde(default)]
     pub programs: BTreeMap<String, String>,
+    /// More arguments for a tool, typed on one line.
+    #[serde(default)]
+    pub args: BTreeMap<String, String>,
+    /// The configuration file given to a tool.
+    #[serde(default)]
+    pub configs: BTreeMap<String, String>,
 }
 
 impl Default for Settings {
@@ -31,6 +37,8 @@ impl Default for Settings {
             languages: GROUPS.iter().map(|g| g.id.to_string()).collect(),
             tools: BTreeMap::new(),
             programs: BTreeMap::new(),
+            args: BTreeMap::new(),
+            configs: BTreeMap::new(),
         }
     }
 }
@@ -68,7 +76,15 @@ impl Settings {
             .into_iter()
             .filter(|t| self.programs.get(*t) != other.programs.get(*t))
             .count();
-        languages + tools + programs
+        let count = |a: &BTreeMap<String, String>, b: &BTreeMap<String, String>| {
+            let keys: BTreeSet<&String> = a.keys().chain(b.keys()).collect();
+            keys.into_iter().filter(|k| a.get(*k) != b.get(*k)).count()
+        };
+        languages
+            + tools
+            + programs
+            + count(&self.args, &other.args)
+            + count(&self.configs, &other.configs)
     }
 
     pub fn set_language(&mut self, group: &str, on: bool) {
@@ -106,6 +122,22 @@ impl Settings {
         list.retain(|t| t != tool);
         if on {
             list.push(tool.to_string());
+        }
+    }
+
+    pub fn set_args(&mut self, tool: &str, args: &str) {
+        if args.trim().is_empty() {
+            self.args.remove(tool);
+        } else {
+            self.args.insert(tool.to_string(), args.to_string());
+        }
+    }
+
+    pub fn set_config(&mut self, tool: &str, path: &str) {
+        if path.trim().is_empty() {
+            self.configs.remove(tool);
+        } else {
+            self.configs.insert(tool.to_string(), path.to_string());
         }
     }
 
@@ -164,5 +196,32 @@ mod tests {
         std::fs::write(dir.path().join(FILE), r#"{"languages": ["py"]}"#).unwrap();
         let old = Settings::load(dir.path());
         assert_eq!(old.languages.len(), 1);
+    }
+}
+
+#[cfg(test)]
+mod extras_tests {
+    use super::*;
+
+    #[test]
+    fn arguments_and_configuration_files_are_changes_that_wait_and_empty_ones_are_not_kept() {
+        let kept = Settings::default();
+        let mut draft = kept.clone();
+        draft.set_args("eslint", "--max-warnings=0");
+        draft.set_config("eslint", "/p/.eslintrc.json");
+        assert_eq!(kept.changes(&draft), 2);
+        draft.set_args("eslint", "  ");
+        draft.set_config("eslint", "");
+        assert_eq!(kept.changes(&draft), 0);
+        assert!(draft.args.is_empty() && draft.configs.is_empty());
+        assert_eq!(
+            crate::tools::config_args("eslint", "/p/c.json"),
+            ["-c", "/p/c.json"]
+        );
+        assert_eq!(
+            crate::tools::config_args("pylint", "/p/rc"),
+            ["--rcfile=/p/rc"]
+        );
+        assert!(!crate::tools::takes_config("shellcheck"));
     }
 }
