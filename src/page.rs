@@ -167,7 +167,10 @@ impl Page {
             if !tool.auto {
                 continue;
             }
-            let found = match tools::availability(tool, &self.near, None, false) {
+            // The page shows what the project has: the programs of its own
+            // (`node_modules/.bin`…) count, trusted folder or not. Running
+            // them stays the editor's to allow.
+            let found = match tools::availability(tool, &self.near, None, true) {
                 Availability::Ready(path) | Availability::NoConfig(path) => Some(path),
                 Availability::NoProgram => None,
             };
@@ -219,7 +222,7 @@ impl Page {
             }
             let typed = s.programs.get(tool.id).cloned().unwrap_or_default();
             let chosen_path = s.programs.get(tool.id).map(String::as_str);
-            let availability = tools::availability(tool, &self.near, chosen_path, false);
+            let availability = tools::availability(tool, &self.near, chosen_path, true);
             let (word, tone) = match availability {
                 Availability::Ready(_) => (self.t("installed"), Tone::Good),
                 Availability::NoConfig(_) => (self.t("installed_no_config"), Tone::Good),
@@ -240,7 +243,7 @@ impl Page {
                 block.push(text(error.as_str()).style(TextStyle::Error));
             }
             if !tool.program.is_empty() {
-                let found = tools::program_path(tool, &self.near, None, false)
+                let found = tools::program_path(tool, &self.near, None, true)
                     .map(|p| p.display().to_string())
                     .unwrap_or_else(|| self.t("path").to_string());
                 block.push(
@@ -381,4 +384,27 @@ fn ask_version(path: &Path) -> Option<String> {
         .take_while(|c| !c.is_whitespace())
         .collect();
     Some(format!("v{version}"))
+}
+
+#[cfg(test)]
+mod local_tests {
+    use super::*;
+
+    #[test]
+    fn a_program_of_the_project_is_shown_as_found_on_the_page() {
+        let dir = tempfile::tempdir().unwrap();
+        let bin = dir.path().join("node_modules/.bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::write(bin.join("eslint"), "#!/bin/sh\n").unwrap();
+        std::fs::write(dir.path().join("eslint.config.js"), "export default [];\n").unwrap();
+        let mut page = Page::new();
+        page.selected = "js".into();
+        page.near = dir.path().join("apps/api/src/index.ts");
+        let shown = serde_json::to_string(&page.view()).unwrap();
+        assert!(
+            shown.contains(&bin.join("eslint").display().to_string()),
+            "the path found is shown: {shown}"
+        );
+        assert!(!shown.contains(page.t("absent")), "not shown as missing");
+    }
 }

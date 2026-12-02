@@ -89,7 +89,16 @@ impl Lint {
         ))
     }
 
+    /// The file being linted is where the page looks for the tools from.
+    fn look_from(&self, path: &Path) {
+        let mut page = self.page();
+        if page.near != path {
+            page.near = path.to_path_buf();
+        }
+    }
+
     fn lint_file(&self, params: &LintParams) -> LintResult {
+        self.look_from(&params.path);
         let Some(plan) = self.plan(&params.path, params.trusted) else {
             return LintResult::default();
         };
