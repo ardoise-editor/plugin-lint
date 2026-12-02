@@ -520,6 +520,8 @@ pub fn program_path(
     dirs.into_iter()
         .find(|p| p.is_file())
         .or_else(|| crate::sys::find_executable(tool.program))
+        // The ones the plugin installed itself.
+        .or_else(|| crate::install::managed(tool.program))
 }
 
 /// The nearest folder above `near` that holds a configuration of the tool.
