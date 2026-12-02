@@ -50,6 +50,27 @@ impl Settings {
         std::fs::rename(tmp, dir.join(FILE))
     }
 
+    /// How many things differ from `other`: a language on or off, the tools
+    /// of a language, a program.
+    pub fn changes(&self, other: &Settings) -> usize {
+        let languages = self
+            .languages
+            .symmetric_difference(&other.languages)
+            .count();
+        let groups: BTreeSet<&String> = self.tools.keys().chain(other.tools.keys()).collect();
+        let tools = groups
+            .into_iter()
+            .filter(|g| self.tools.get(*g) != other.tools.get(*g))
+            .count();
+        let programs: BTreeSet<&String> =
+            self.programs.keys().chain(other.programs.keys()).collect();
+        let programs = programs
+            .into_iter()
+            .filter(|t| self.programs.get(*t) != other.programs.get(*t))
+            .count();
+        languages + tools + programs
+    }
+
     pub fn set_language(&mut self, group: &str, on: bool) {
         if on {
             self.languages.insert(group.to_string());
@@ -117,6 +138,18 @@ mod tests {
         s.set_program("ruff", "/opt/ruff");
         s.set_program("ruff", " ");
         assert!(s.programs.is_empty());
+    }
+
+    #[test]
+    fn what_differs_is_counted() {
+        let a = Settings::default();
+        let mut b = a.clone();
+        assert_eq!(a.changes(&b), 0);
+        b.set_language("py", false);
+        b.set_auto("js", false);
+        b.set_program("ruff", "/opt/ruff");
+        assert_eq!(a.changes(&b), 3);
+        assert_eq!(b.changes(&a), 3);
     }
 
     #[test]
